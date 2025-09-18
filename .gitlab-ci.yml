@@ -1,0 +1,49 @@
+stages:
+  - testit
+  - test
+  - link
+
+.base_config: &base_config
+  tags:
+    - gitlab-runner-test
+  before_script:
+    - cp ${DEMO_ENV_FILE} .env
+    - npm ci --cache .npm --prefer-offline
+  cache:
+    key: ${CI_COMMIT_REF_SLUG}
+    paths:
+      - .npm/
+      - node_modules/
+    policy: pull-push
+
+testrun:
+  <<: *base_config
+  stage: testit
+  script:
+    - |
+      if [ -z "$TEST_RUN_ID" ]; then
+        testit testrun create \
+          --url $TMS_URL \
+          --project-id $TMS_PROJECT_ID \
+          --token $TMS_PRIVATE_TOKEN \
+          --testrun-name "${TEST_RUN_NAME:-E2E-tests $CI_PIPELINE_ID $CI_PIPELINE_CREATED_AT}" \
+          --output output.txt
+        echo "TMS_TEST_RUN_ID=$(cat output.txt)" > tms.env
+      else
+        echo "TMS_TEST_RUN_ID=$TEST_RUN_ID" > tms.env
+      fi
+  artifacts:
+    reports:
+      dotenv: tms.env
+    paths:
+      - tms.env
+
+🚀e2e-tests:
+  <<: *base_config
+  stage: test
+  parallel: 5
+  script:
+    - ${TEST_COMMAND:-npx playwright test} --shard=$CI_NODE_INDEX/$CI_NODE_TOTAL
+  dependencies:
+    - testrun
+  allow_failure: false
